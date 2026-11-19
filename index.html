@@ -1138,6 +1138,29 @@
   }
   .recurring-btn .ti { font-size: 16px; }
 
+  /* Bouton Claude (rond, contextuel à l'onglet) */
+  .claude-chat-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #D97757 0%, #C45A3E 100%);
+    border: 0.5px solid #B04A2E;
+    color: #FFFFFF;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+    padding: 0;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+  }
+  .claude-chat-btn:hover {
+    transform: scale(1.06);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+  }
+  .claude-chat-btn:active { transform: scale(0.98); }
+  .claude-chat-btn svg { display: block; }
+
   /* Vue récurrente : remplace les colonnes */
   .recurring-view {
     background: var(--color-bg-tertiary);
@@ -2914,6 +2937,12 @@
           `).join('');
         })()}
         <div style="flex:1"></div>
+        <button class="claude-chat-btn" data-action="open-claude-chat" title="Ouvrir le projet Claude correspondant à l'onglet ${escape(state.tab)}">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path fill="currentColor" d="M12 2L13.5 8.5L20 10L13.5 11.5L12 18L10.5 11.5L4 10L10.5 8.5L12 2Z"/>
+            <path fill="currentColor" d="M18.5 15L19.3 18L22 18.8L19.3 19.6L18.5 22.5L17.7 19.6L15 18.8L17.7 18L18.5 15Z"/>
+          </svg>
+        </button>
         <button data-action="open-entretiens" title="Entretiens et comptes rendus" style="display:inline-flex; align-items:center; gap:5px">
           <i class="ti ti-microphone" style="font-size:14px"></i> Entretiens
         </button>
@@ -3638,6 +3667,20 @@
       tm.endAt = null;
       stopTimerTick();
       render();
+    } else if (a === 'open-claude-chat') {
+      // Table de correspondance onglet Marcus → projet Claude.ai
+      const CLAUDE_PROJECTS = {
+        'PETRAM':      'https://claude.ai/project/01a1cc94-ae93-7386-88e5-f6d898799d29',
+        'HER':         'https://claude.ai/project/019d644b-e8a3-76eb-9b1c-05f9fcf2eadb',
+        'VCC':         'https://claude.ai/code/project/chan_01QJ8E8bh8wAYRZR4i4mj5Zu',
+        'CATT.IMMO':   'https://claude.ai/code/project/chan_01A9xnbgjKZuMNZJ6TxBDTfN',
+        'CATT.INVEST': 'https://claude.ai/code/project/chan_01A9xnbgjKZuMNZJ6TxBDTfN',
+        'GAAC':        'https://claude.ai/project/019ed599-79fc-7506-9c2f-edd19d85262f',
+        'NEST':        'https://claude.ai/new',
+        'REDAC':       'https://claude.ai/project/019d3577-844f-7512-97c7-13cfb9ccc353'
+      };
+      const url = CLAUDE_PROJECTS[state.tab] || 'https://claude.ai/new';
+      window.open(url, '_blank', 'noopener,noreferrer');
     } else if (a === 'open-entretiens') {
       window.location.href = 'entretiens.html';
     } else if (a === 'pick-image') {
