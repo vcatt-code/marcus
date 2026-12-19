@@ -228,6 +228,82 @@
   }
   .list-image-thumb:hover .img-del { opacity: 1; }
   .list-image-thumb .img-del:hover { background: #C62828; }
+
+  /* Zone pièces jointes (documents) : lignes cliquables sous les images */
+  .list-documents {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 0.5px dashed var(--color-border-tertiary);
+  }
+  .list-doc-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    border: 0.5px solid var(--color-border-tertiary);
+    border-radius: 4px;
+    background: var(--color-bg-secondary);
+    cursor: pointer;
+    font-size: 12px;
+    transition: background 0.1s;
+    position: relative;
+  }
+  .list-doc-row:hover { background: var(--color-bg-tertiary); border-color: var(--color-border-secondary); }
+  .list-doc-row.uploading { opacity: 0.6; cursor: wait; }
+  .list-doc-row .doc-icon { font-size: 16px; color: var(--color-text-secondary); flex-shrink: 0; }
+  .list-doc-row .doc-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-primary);
+  }
+  .list-doc-row .doc-size {
+    font-size: 10.5px;
+    color: var(--color-text-tertiary);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .list-doc-row .doc-del {
+    background: transparent;
+    border: none;
+    color: var(--color-text-tertiary);
+    cursor: pointer;
+    padding: 2px 4px;
+    display: flex;
+    align-items: center;
+    opacity: 0;
+    font-size: 11px;
+  }
+  .list-doc-row:hover .doc-del { opacity: 1; }
+  .list-doc-row .doc-del:hover { color: #C62828; }
+
+  /* Feedback visuel lors d'un drag de fichier externe sur une carte */
+  .todo-card.file-drop-over {
+    outline: 2px dashed #185FA5;
+    outline-offset: -4px;
+    background: #E6F1FB;
+  }
+  .todo-card.file-drop-over::after {
+    content: "📎 Déposer pour ajouter";
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: #185FA5;
+    color: white;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    pointer-events: none;
+    z-index: 10;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  }
+  .todo-card { position: relative; }
   .add-image-btn {
     display: inline-flex;
     align-items: center;
@@ -2316,9 +2392,10 @@
               <button class="icon-btn" data-action="cancel-task"><i class="ti ti-x"></i></button>
             </div>
           ` : `
-            <div style="margin-top:4px; display:flex; align-items:center; gap:2px">
+            <div style="margin-top:4px; display:flex; align-items:center; gap:2px; flex-wrap:wrap">
               <button class="add-btn" data-action="show-add-task" data-list="${list.id}" data-parent=""><i class="ti ti-plus" style="font-size:11px"></i> Tâche</button>
               <button class="add-image-btn" data-action="pick-image" data-list="${list.id}" title="Ajouter une image (ou coller depuis le presse-papier)"><i class="ti ti-photo" style="font-size:11px"></i> Image</button>
+              <button class="add-image-btn" data-action="pick-document" data-list="${list.id}" title="Ajouter un fichier (PDF, Word, Excel...)"><i class="ti ti-paperclip" style="font-size:11px"></i> Fichier</button>
             </div>
           `}
           ${(list.images && list.images.length > 0) ? `
@@ -2327,6 +2404,18 @@
                 <div class="list-image-thumb ${img.uploading ? 'uploading' : ''}" data-action="open-image" data-list="${list.id}" data-img="${img.id}">
                   ${img.thumbDataUrl ? `<img src="${img.thumbDataUrl}" alt="">` : '<div class="img-placeholder"><i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i></div>'}
                   <button class="img-del" data-action="del-image" data-list="${list.id}" data-img="${img.id}" title="Supprimer"><i class="ti ti-x"></i></button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          ${(list.documents && list.documents.length > 0) ? `
+            <div class="list-documents">
+              ${list.documents.map(doc => `
+                <div class="list-doc-row ${doc.uploading ? 'uploading' : ''}" data-action="open-document" data-list="${list.id}" data-doc="${doc.id}" title="${escape(doc.name)} — cliquer pour télécharger">
+                  <i class="ti ${doc.uploading ? 'ti-loader-2' : getDocIcon(doc.mimeType, doc.name)} doc-icon"${doc.uploading ? ' style="animation:spin 1s linear infinite"' : ''}></i>
+                  <span class="doc-name">${escape(doc.name)}</span>
+                  <span class="doc-size">${doc.uploading ? 'envoi...' : formatFileSize(doc.size)}</span>
+                  <button class="doc-del" data-action="del-document" data-list="${list.id}" data-doc="${doc.id}" title="Supprimer"><i class="ti ti-x"></i></button>
                 </div>
               `).join('')}
             </div>
@@ -3074,6 +3163,40 @@
         state.dragOverCol = null;
         document.querySelectorAll('.col').forEach(c => c.classList.remove('drag-over'));
       };
+
+      // Drop de fichiers externes (OS / explorateur / bureau / email) sur la carte.
+      // On détecte via dataTransfer.types : si "Files" est présent, c'est un vrai fichier.
+      const lid = el.dataset.listDrag;
+      el.addEventListener('dragenter', (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.types || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        el.classList.add('file-drop-over');
+      });
+      el.addEventListener('dragover', (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.types || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      });
+      el.addEventListener('dragleave', (e) => {
+        // On ne retire la classe que si on sort vraiment de la carte, pas en passant sur un enfant
+        if (el.contains(e.relatedTarget)) return;
+        el.classList.remove('file-drop-over');
+      });
+      el.addEventListener('drop', async (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+        e.preventDefault();
+        el.classList.remove('file-drop-over');
+        const files = Array.from(e.dataTransfer.files);
+        for (const file of files) {
+          // Images → zone images (avec génération miniature)
+          if (file.type && file.type.startsWith('image/')) {
+            await addImageToList(lid, file);
+          } else {
+            // Tout le reste → pièce jointe
+            await addDocumentToList(lid, file);
+          }
+        }
+      });
     });
 
     // Drag and drop des tâches via la poignée
@@ -3505,13 +3628,20 @@
       state.confirmDelete = false; render();
     } else if (a === 'confirm-delete') {
       if (!state.editingList?.id) return;
-      // Retrouver la liste réelle (pas la copie d'édition) pour accéder à ses images
+      // Retrouver la liste réelle (pas la copie d'édition) pour accéder à ses images/documents
       const realList = state.lists[state.tab].find(l => l.id === state.editingList.id);
-      // Supprimer les fichiers image Drive associés (en arrière-plan, non bloquant)
+      // Supprimer les fichiers Drive associés (images + documents) en arrière-plan
       if (realList && realList.images && realList.images.length > 0) {
         realList.images.forEach(img => {
           if (img.driveFileId) {
             driveDeleteImageFile(img.driveFileId).catch(e => console.warn('Suppression image Drive échouée', e));
+          }
+        });
+      }
+      if (realList && realList.documents && realList.documents.length > 0) {
+        realList.documents.forEach(doc => {
+          if (doc.driveFileId) {
+            driveDeleteDocumentFile(doc.driveFileId).catch(e => console.warn('Suppression document Drive échouée', e));
           }
         });
       }
@@ -3759,6 +3889,55 @@
         if (toDelete && toDelete.driveFileId) {
           driveDeleteImageFile(toDelete.driveFileId).catch(e => console.warn('Suppression Drive échouée', e));
         }
+      }
+    } else if (a === 'pick-document') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      // Accepte tous les types
+      input.onchange = async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file) return;
+        await addDocumentToList(listId, file);
+      };
+      input.click();
+    } else if (a === 'open-document') {
+      const docId = e.currentTarget.dataset.doc;
+      let targetDoc = null;
+      TAB_IDS.forEach(t => {
+        (state.lists[t] || []).forEach(l => {
+          if (l.id === listId && l.documents) {
+            const f = l.documents.find(d => d.id === docId);
+            if (f) targetDoc = f;
+          }
+        });
+      });
+      if (!targetDoc || targetDoc.uploading) return;
+      if (!targetDoc.driveFileId) {
+        flashWarning('Fichier indisponible');
+        return;
+      }
+      flashWarning('Téléchargement...');
+      driveDownloadDocumentAsFile(targetDoc.driveFileId, targetDoc.name)
+        .catch(err => {
+          console.error('Téléchargement échoué', err);
+          flashWarning('Impossible de télécharger le fichier');
+        });
+    } else if (a === 'del-document') {
+      const docId = e.currentTarget.dataset.doc;
+      let found = null;
+      TAB_IDS.forEach(t => {
+        const l = (state.lists[t] || []).find(l => l.id === listId);
+        if (l) found = l;
+      });
+      if (!found || !found.documents) return;
+      const toDelete = found.documents.find(d => d.id === docId);
+      if (!toDelete) return;
+      if (!confirm(`Supprimer le fichier « ${toDelete.name} » ?`)) return;
+      found.documents = found.documents.filter(d => d.id !== docId);
+      save();
+      render();
+      if (toDelete.driveFileId) {
+        driveDeleteDocumentFile(toDelete.driveFileId).catch(e => console.warn('Suppression Drive échouée', e));
       }
     } else if (a === 'toggle-calendar') {
       state.calVisible = !state.calVisible;
@@ -4097,6 +4276,99 @@
     });
     if (!res.ok && res.status !== 404) {
       console.warn('Drive delete image failed:', res.status);
+    }
+  }
+
+  // ============ GESTION DES PIÈCES JOINTES (documents) ============
+  let documentsFolderId = null;
+
+  async function driveFindOrCreateDocumentsFolder() {
+    if (documentsFolderId) return documentsFolderId;
+    if (!folderId) folderId = await driveFindOrCreateFolder();
+    const q = encodeURIComponent(`name='documents' and mimeType='application/vnd.google-apps.folder' and '${folderId}' in parents and trashed=false`);
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    if (!res.ok) throw new Error('Drive list documents folder: ' + res.status);
+    const data = await res.json();
+    if (data.files && data.files.length) {
+      documentsFolderId = data.files[0].id;
+      return documentsFolderId;
+    }
+    const cr = await fetch('https://www.googleapis.com/drive/v3/files', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'documents', mimeType: 'application/vnd.google-apps.folder', parents: [folderId] })
+    });
+    if (!cr.ok) throw new Error('Drive create documents folder: ' + cr.status);
+    documentsFolderId = (await cr.json()).id;
+    return documentsFolderId;
+  }
+
+  // Upload d'un fichier arbitraire (File ou Blob) sur Drive.
+  // Pour les binaires non-image, on utilise un envoi multipart avec base64
+  // pour éviter les problèmes d'encodage binaire via fetch.
+  async function driveUploadDocument(fileOrBlob, name) {
+    const parentId = await driveFindOrCreateDocumentsFolder();
+    const mimeType = fileOrBlob.type || 'application/octet-stream';
+    // Lire en base64
+    const b64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result;
+        // result = data:mime;base64,XXXX -> on extrait la partie base64
+        resolve(result.split(',')[1]);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(fileOrBlob);
+    });
+    const boundary = '-------marcusdoc_' + Math.random().toString(36).slice(2);
+    const metadata = { name: name || ('doc-' + Date.now()), parents: [parentId], mimeType };
+    const body =
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+      JSON.stringify(metadata) +
+      `\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\nContent-Transfer-Encoding: base64\r\n\r\n` +
+      b64 +
+      `\r\n--${boundary}--`;
+    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + accessToken,
+        'Content-Type': 'multipart/related; boundary=' + boundary
+      },
+      body
+    });
+    if (!res.ok) throw new Error('Drive upload document failed: ' + res.status);
+    const data = await res.json();
+    return data.id;
+  }
+
+  // Télécharge un fichier et déclenche le téléchargement navigateur
+  async function driveDownloadDocumentAsFile(driveFileId, filename) {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    if (!res.ok) throw new Error('Drive download document failed: ' + res.status);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'document';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
+  async function driveDeleteDocumentFile(driveFileId) {
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    if (!res.ok && res.status !== 404) {
+      console.warn('Drive delete document failed:', res.status);
     }
   }
 
@@ -4950,6 +5222,69 @@
     return dataUrl;
   }
 
+  // ============ PIÈCES JOINTES (documents) ============
+  // Formate une taille en octets de manière lisible (1,3 Mo, 450 Ko, etc.)
+  function formatFileSize(bytes) {
+    if (!bytes && bytes !== 0) return '';
+    if (bytes < 1024) return bytes + ' o';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' Ko';
+    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1).replace('.', ',') + ' Mo';
+    return (bytes / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',') + ' Go';
+  }
+
+  // Renvoie une icône Tabler appropriée selon le mimeType ou l'extension
+  function getDocIcon(mimeType, filename) {
+    const name = (filename || '').toLowerCase();
+    const mt = (mimeType || '').toLowerCase();
+    if (mt.includes('pdf') || name.endsWith('.pdf')) return 'ti-file-type-pdf';
+    if (mt.includes('word') || name.endsWith('.doc') || name.endsWith('.docx')) return 'ti-file-type-doc';
+    if (mt.includes('sheet') || mt.includes('excel') || name.endsWith('.xls') || name.endsWith('.xlsx') || name.endsWith('.csv')) return 'ti-file-type-xls';
+    if (mt.includes('presentation') || mt.includes('powerpoint') || name.endsWith('.ppt') || name.endsWith('.pptx')) return 'ti-file-type-ppt';
+    if (mt.includes('zip') || name.endsWith('.zip') || name.endsWith('.rar') || name.endsWith('.7z')) return 'ti-file-type-zip';
+    if (mt.includes('text') || name.endsWith('.txt') || name.endsWith('.md')) return 'ti-file-type-txt';
+    if (mt.includes('audio') || name.endsWith('.mp3') || name.endsWith('.wav')) return 'ti-music';
+    if (mt.includes('video') || name.endsWith('.mp4') || name.endsWith('.mov')) return 'ti-video';
+    return 'ti-file';
+  }
+
+  async function addDocumentToList(listId, file) {
+    let foundList = null;
+    TAB_IDS.forEach(t => {
+      const l = (state.lists[t] || []).find(l => l.id === listId);
+      if (l) foundList = l;
+    });
+    if (!foundList) { console.warn('Liste introuvable', listId); return; }
+
+    const docId = 'doc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    if (!foundList.documents) foundList.documents = [];
+    const pending = {
+      id: docId,
+      name: file.name || 'document',
+      mimeType: file.type || 'application/octet-stream',
+      size: file.size || 0,
+      driveFileId: null,
+      uploading: true,
+      addedAt: new Date().toISOString()
+    };
+    foundList.documents.push(pending);
+    render();
+    flashWarning('Envoi du fichier...');
+
+    try {
+      const driveFileId = await driveUploadDocument(file, file.name);
+      pending.driveFileId = driveFileId;
+      pending.uploading = false;
+      save();
+      render();
+      flashWarning('Fichier ajouté');
+    } catch (e) {
+      console.error('Erreur upload document', e);
+      foundList.documents = foundList.documents.filter(d => d.id !== docId);
+      render();
+      flashWarning('Erreur lors de l\'envoi du fichier');
+    }
+  }
+
   // Gestionnaire global de collage : si on colle une image avec une liste "active",
   // on l'ajoute à cette liste.
   async function handleGlobalPaste(ev) {
@@ -5063,6 +5398,25 @@
   // (le navigateur a pu suspendre setInterval pendant que l'onglet était caché).
   // Collage global : écoute les Ctrl+V au niveau document pour attraper les images
   document.addEventListener('paste', handleGlobalPaste);
+
+  // Empêche le navigateur d'ouvrir un fichier lâché en dehors d'une carte
+  // (par défaut, Chrome affiche le fichier à la place de notre page).
+  document.addEventListener('dragover', (e) => {
+    if (e.dataTransfer && e.dataTransfer.types && e.dataTransfer.types.includes('Files')) {
+      e.preventDefault();
+    }
+  });
+  document.addEventListener('drop', (e) => {
+    // Si le drop a été géré par une carte, elle a déjà preventDefault et
+    // consommé les fichiers. Ici on attrape les drops hors cartes pour éviter
+    // que le navigateur ouvre le fichier.
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      if (!e.target.closest('[data-list-drag]')) {
+        e.preventDefault();
+        flashWarning('Dépose le fichier directement sur une liste');
+      }
+    }
+  });
 
   // Touche Échap pour fermer la lightbox
   document.addEventListener('keydown', (ev) => {
